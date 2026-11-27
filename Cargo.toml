@@ -1,0 +1,25 @@
+[package]
+name = "rotation-bot"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["gui"]
+# the GitHub Action builds with --no-default-features, no GUI libs needed
+gui = ["dep:eframe", "dep:directories"]
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+directories = { version = "6.0.0", optional = true }
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"], optional = true }
+getrandom = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+toml = "0.9"
+urlencoding = "2.1.3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

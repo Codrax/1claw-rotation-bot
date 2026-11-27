@@ -1,0 +1,79 @@
+name: 1Claw rotation bot
+description: Rotate 1Claw secrets that are about to expire, post a summary, open an issue for anything that needs a human.
+branding:
+  icon: refresh-cw
+  color: green
+
+inputs:
+  api-key:
+    description: 1Claw API key (1ck_... or ocv_...) with write access to the vaults
+    required: true
+  config:
+    description: path to the rules file
+    default: .1claw-rotation.toml
+  dry-run:
+    description: only report what would happen
+    default: "false"
+  webhook:
+    description: Slack or Discord incoming webhook for the summary
+    default: ""
+  open-issue:
+    description: open an issue when something failed or needs a human
+    default: "true"
+  badge:
+    description: where to commit a shields.io badge json, empty to skip
+    default: .github/rotation-badge.json
+  base-url:
+    description: 1Claw API base url
+    default: https://api.1claw.co
+
+outputs:
+  rotated:
+    value: ${{ steps.run.outputs.rotated }}
+  failed:
+    value: ${{ steps.run.outputs.failed }}
+  manual:
+    value: ${{ steps.run.outputs.manual }}
+
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: ${{ github.action_path }}
+    - name: build rotation-bot
+      shell: bash
+      run: cargo install --path "${{ github.action_path }}" --no-default-features --locked --root "$RUNNER_TEMP/rb"
+
+    - name: rotate
+      id: run
+      shell: bash
+      env:
+        ONECLAW_API_KEY: ${{ inputs.api-key }}
+        ONECLAW_BASE_URL: ${{ inputs.base-url }}
+        ROTATION_WEBHOOK: ${{ inputs.webhook }}
+        ROTATION_DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        args=(run --config "${{ inputs.config }}" --report "$RUNNER_TEMP/rotation-report.md")
+        [ -n "${{ inputs.badge }}" ] && args+=(--badge "${{ inputs.badge }}")
+        "$RUNNER_TEMP/rb/bin/rotation-bot" "${args[@]}"
+
+    - name: commit badge
+      if: always() && inputs.badge != '' && inputs.dry-run != 'true'
+      shell: bash
+      run: |
+        [ -f "${{ inputs.badge }}" ] || exit 0
+        git config user.name "rotation-bot"
+        git config user.email "rotation-bot@users.noreply.github.com"
+        git add "${{ inputs.badge }}"
+        git diff --cached --quiet || (git commit -m "rotation badge" && git push) || echo "couldn't push the badge, skipping"
+
+    - name: open an issue
+      if: always() && inputs.open-issue == 'true' && inputs.dry-run != 'true' && (steps.run.outputs.failed != '0' || steps.run.outputs.manual != '0') && steps.run.outputs.failed != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh issue create --title "🔄 ${{ steps.run.outputs.headline }}" --body-file "$RUNNER_TEMP/rotation-report.md" --label secrets || \
+        gh issue create --title "🔄 ${{ steps.run.outputs.headline }}" --body-file "$RUNNER_TEMP/rotation-report.md"
