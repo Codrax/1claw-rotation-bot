@@ -31,11 +31,19 @@ fn strat_color(sc: &Scheme, s: Strategy) -> (Color32, Role) {
 
 fn outcome_chip(ui: &mut egui::Ui, sc: &Scheme, r: &ItemResult) {
     match &r.outcome {
-        Outcome::Rotated { version } => chip(ui, sc, &format!("✅ v{} → v{version}", r.old_version), Role::Success),
+        Outcome::Rotated { version } => chip(ui, sc, &format!("✅ v{} ⏵ v{version}", r.old_version), Role::Success),
         Outcome::Planned => chip(ui, sc, "🕑 would rotate", Role::Secondary),
         Outcome::Manual => chip(ui, sc, "✋ needs a human", Role::Tertiary),
         Outcome::Failed { error } => chip(ui, sc, &format!("❌ {}", error.chars().take(60).collect::<String>()), Role::Error),
     }
+}
+
+/// left aligned widget in a fixed width slot (add_sized centers)
+fn fixed(ui: &mut egui::Ui, w: f32, l: egui::Label) {
+    ui.allocate_ui_with_layout(egui::vec2(w, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_width(w);
+        ui.add(l);
+    });
 }
 
 fn left_text(d: Option<i64>) -> String {
@@ -171,8 +179,8 @@ fn upcoming(app: &mut App, ui: &mut egui::Ui, sc: &Scheme) {
                     };
                     let (r, _) = ui.allocate_exact_size(egui::vec2(12.0, 20.0), egui::Sense::hover());
                     ui.painter().circle_filled(r.center(), 5.0, dot);
-                    ui.add_sized(egui::vec2(300.0, 22.0), egui::Label::new(RichText::new(&name).monospace().color(sc.on_surface)).truncate());
-                    ui.add_sized(egui::vec2(120.0, 22.0), egui::Label::new(RichText::new(left_text(d)).color(if d.is_some_and(|x| x < 0) { sc.error } else { sc.on_surface_variant })));
+                    fixed(ui, 310.0, egui::Label::new(RichText::new(&name).monospace().color(sc.on_surface)).truncate());
+                    fixed(ui, 120.0, egui::Label::new(RichText::new(left_text(d)).color(if d.is_some_and(|x| x < 0) { sc.error } else { sc.on_surface_variant })));
                     chip(ui, sc, it.strategy.label(), strat_color(sc, it.strategy).1);
                     let rule = it.rule.map(|i| app.cfg.rules[i].pattern.clone()).unwrap_or_else(|| "no rule".into());
                     ui.label(RichText::new(format!("v{} · {rule}", it.secret.version)).small().color(sc.on_surface_variant));
@@ -435,11 +443,11 @@ fn runs(app: &mut App, ui: &mut egui::Ui, sc: &Scheme) {
             sc.card(1).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(rotate::headline(r)).size(18.0).color(sc.on_surface));
-                ui.label(RichText::new(format!("{} secrets checked · {} → {}", r.checked, r.started, r.finished)).small().color(sc.on_surface_variant));
+                ui.label(RichText::new(format!("{} secrets checked · {}", r.checked, r.finished.replace('T', " ").trim_end_matches('Z'))).small().color(sc.on_surface_variant));
                 ui.add_space(8.0);
                 for x in &r.results {
                     ui.horizontal(|ui| {
-                        ui.add_sized(egui::vec2(280.0, 22.0), egui::Label::new(RichText::new(&x.name).monospace().color(sc.on_surface)).truncate());
+                        fixed(ui, 290.0, egui::Label::new(RichText::new(&x.name).monospace().color(sc.on_surface)).truncate());
                         chip(ui, sc, x.strategy.label(), strat_color(sc, x.strategy).1);
                         outcome_chip(ui, sc, x);
                     });
@@ -466,7 +474,9 @@ fn code(ui: &mut egui::Ui, sc: &Scheme, id: &str, text: &str, height: f32) -> bo
             });
         });
         egui::ScrollArea::vertical().id_salt(id).max_height(height).show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(text).monospace().color(sc.on_surface)).wrap());
+            // read-only TextEdit keeps the yaml indentation, a wrapped Label doesn't
+            let mut t = text;
+            ui.add(egui::TextEdit::multiline(&mut t).font(egui::TextStyle::Monospace).frame(false).desired_width(f32::INFINITY));
         });
     });
     if copy {
